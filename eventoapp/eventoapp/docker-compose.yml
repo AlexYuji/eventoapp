@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+  eventoapp-db:
+    image: mysql:8.0
+    container_name: eventoapp-db
+    ports:
+      - "3307:3306"
+    environment:
+      - MYSQL_DATABASE=eventosapp
+      - MYSQL_ROOT_PASSWORD=root
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - monitoramento
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p=root"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  eventoapp-app:
+    build: .
+    container_name: eventoapp-app
+    ports:
+      - "8085:8085"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:mysql://eventoapp-db:3306/eventosapp?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=root
+    networks:
+      - monitoramento
+    depends_on:
+      eventoapp-db:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    networks:
+      - monitoramento
+    depends_on:
+      - eventoapp-app
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    restart: unless-stopped
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/rootfs'
+    ports:
+      - "9100:9100"
+    networks:
+      - monitoramento
+
+  grafana:
+    image: grafana/grafana:latest
+    user: "root"
+    container_name: grafana	
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+    networks:
+      - monitoramento
+    depends_on:
+      - prometheus
+
+networks:
+  monitoramento:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  grafana_data:
